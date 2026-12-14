@@ -1,0 +1,7 @@
+{
+  "version": "0.3.1",
+  "quick_from": "0.2.0",
+  "launcher": "0.3.0",
+  "notes_en": "Steam Deck (SteamOS) and other read-only Linux systems: the build no longer stops at \"missing tools or libraries\"; it now runs by itself in a distrobox container (Ubuntu 24.04), which SteamOS includes. Use the Linux download in Desktop Mode (the Windows download can't build under Proton). Linux: the build also checks four libraries it needs (sqlite3, libpng, freetype, zlib), and the error now says exactly what is missing.",
+  "notes_es": "Steam Deck (SteamOS) y otros Linux de solo lectura: la compilacion ya no se detiene en \"faltan herramientas o librerias\"; ahora se hace sola dentro de un contenedor distrobox (Ubuntu 24.04), que SteamOS ya trae. Usa la descarga de Linux en el modo escritorio (la de Windows no puede compilar con Proton). Linux: la compilacion tambien revisa cuatro librerias que necesita (sqlite3, libpng, freetype, zlib) y el error ahora dice exactamente que falta."
+}
