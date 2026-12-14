@@ -36,4 +36,10 @@ enum TouchButton : uint32_t {
 };
 void SetTouchState(uint32_t touchButtons, bool shake, float tilt);
 
+// Phone accelerometer in KPAD's frame (g). Set by the Android bridge and by the Vita motion code.
+// Invalid means no sensor data this frame. See src/phone_accel.cpp.
+void SetPhoneAccel(float x, float y, float z, bool valid);
+bool PhoneAccelValid();
+void PhoneAccel(float out[3]);
+
 } // namespace VirtualRemote

@@ -1,0 +1,36 @@
+# Builds the standalone Vita motion test app and uploads the VPK as an artifact.
+# Only needs the repo; no game data. Trigger it manually from the Actions tab (workflow_dispatch).
+name: motion-test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/vita_motion_test/**'
+      - '.github/workflows/motion-test.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: vitasdk/vitasdk:latest
+    env:
+      VITASDK: /usr/local/vitasdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        working-directory: tools/vita_motion_test
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake"
+
+      - name: Build VPK
+        working-directory: tools/vita_motion_test
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Upload VPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vita-motion-test
+          path: tools/vita_motion_test/build/*.vpk
+          if-no-files-found: error

@@ -8,6 +8,12 @@ if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING
         "Minimum macOS version supported by WiiCompiled" FORCE)
 endif()
+# PS Vita target: -DWARIO_TARGET=vita builds only the Vita sources. The host checks below do not apply.
+set(WARIO_TARGET "" CACHE STRING "Build target: empty (host) or vita")
+if(WARIO_TARGET STREQUAL "vita")
+    include(cmake/vita.cmake)
+    return()
+endif()
 project(mkw_recompiled)
 
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)

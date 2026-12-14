@@ -1,0 +1,88 @@
+# PS Vita VPK for Wario Land: Shake It!
+#
+# The game is NOT in this repository. Translation needs YOUR disc dump (RWLE01, main.dol SHA-256
+# 053BE60D...912A). Put the dump in private storage and set the repository secret WARIO_DISC_URL to
+# its URL. Never commit the dump or publish it.
+#
+# NOT RUN YET. Known gaps are listed in PORTING_PLAN.md (Vita backend not merged, translated-code
+# output location to confirm, and the VPK target name).
+
+name: vita
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  translate:
+    # Runs the existing PC pipeline once to produce the translated game sources.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch your private dump
+        env:
+          WARIO_DISC_URL: ${{ secrets.WARIO_DISC_URL }}
+        run: |
+          test -n "$WARIO_DISC_URL" || { echo "::error::set WARIO_DISC_URL"; exit 1; }
+          mkdir -p dump
+          curl -fL --retry 3 -o dump/game.zip "$WARIO_DISC_URL"
+          unzip -q dump/game.zip -d dump/data
+          DOL=$(find dump/data -path '*sys/main.dol' | head -n1)
+          test -n "$DOL" || { echo "::error::sys/main.dol not found in the dump"; exit 1; }
+          echo "053be60dde84c8042f45ed2f4ba80c17efb2d20fedf95a414c2c7e37d336912a  $DOL" | sha256sum -c -
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build libsdl3-dev
+          # .NET 8 SDK is also required by tools/build-wario.sh; add actions/setup-dotnet if the
+          # translation step asks for it.
+
+      - name: Translate
+        run: |
+          tools/build-wario.sh --game-data "$(dirname "$(find dump/data -path '*sys/main.dol' | head -n1)")/.." --jobs "$(nproc)"
+
+      - name: Upload translated sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: wario-translated
+          path: |
+            projects/wario/
+            nb-linux/
+          retention-days: 2
+          if-no-files-found: error
+
+  build-vpk:
+    needs: translate
+    runs-on: ubuntu-24.04
+    container: vitasdk/vitasdk:latest
+    env:
+      VITASDK: /usr/local/vitasdk
+      BUILD_DIR: build-vita
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: wario-translated
+          path: .
+
+      - name: Configure
+        run: |
+          cmake -S runtime -B "$BUILD_DIR" \
+            -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWARIO_TARGET=vita
+
+      - name: Build VPK
+        run: cmake --build "$BUILD_DIR" -j"$(nproc)" --target wario-vita
+
+      - name: Upload VPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: wario-vita-vpk
+          path: ${{ env.BUILD_DIR }}/*.vpk
+          if-no-files-found: error
