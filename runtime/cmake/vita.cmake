@@ -31,7 +31,7 @@ target_include_directories(wario-vita PRIVATE
     ${WARIO_VITA_DIR}/aurora_shim
     ${WARIO_RUNTIME_INCLUDE}
 )
-target_link_libraries(wario-vita PRIVATE SceMotion_stub SceCtrl_stub SceKernel_stub)
+target_link_libraries(wario-vita PRIVATE SceMotion_stub SceCtrl_stub SceThreadmgr_stub)
 
 # Packaging helpers come from the VitaSDK cmake module. Names as in the VitaSDK sample projects;
 # verify them against your installed version on the first run.
