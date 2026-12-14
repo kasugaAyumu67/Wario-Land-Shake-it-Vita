@@ -23,10 +23,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-
       - name: Download and check main.dol
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -63,7 +59,40 @@ jobs:
           echo "053be60dde84c8042f45ed2f4ba80c17efb2d20fedf95a414c2c7e37d336912a  game/main.dol" | sha256sum -c - \
             || { echo "::error::main.dol no coincide con el checksum de RWLE01 rev. 0."; exit 1; }
 
+      # The translation depends only on main.dol, the translator (fw/translator) and the project
+      # (projects/wario). Key it on their git tree hashes (committed files only) plus the dol checksum,
+      # so bin/ and obj/ from dotnet build never change it. Changes in runtime/src do not invalidate it:
+      # the build shards are regenerated on every run.
+      - name: Translation cache key
+        id: tkey
+        run: |
+          set -e
+          TR_TREE=$(git rev-parse "HEAD:fw/translator")
+          PR_TREE=$(git rev-parse "HEAD:projects/wario")
+          DOL=$(sha256sum game/main.dol | cut -c1-16)
+          echo "key=translated-vha-${DOL}-${TR_TREE:0:16}-${PR_TREE:0:16}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('fw/translator/**/*.csproj', 'fw/translator/**/packages.lock.json', 'fw/translator/**/Directory.Packages.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Restore translated code
+        id: gen
+        uses: actions/cache/restore@v4
+        with:
+          path: generated
+          key: ${{ steps.tkey.outputs.key }}
+
       - name: Translate (WiiCompiled translator)
+        if: steps.gen.outputs.cache-hit != 'true'
         run: |
           dotnet build fw/translator/src/Translator.Cli/Translator.Cli.csproj -c Release
           TR="dotnet fw/translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll"
@@ -75,11 +104,24 @@ jobs:
             --production-source-bundle generated/base_translation_sources.bin \
             --no-function-files --prune-stale --threads "$(nproc)"
           $TR generate-data-init --project $P
+
+      - name: Build shards with the current runtime
+        run: |
+          dotnet build fw/translator/src/Translator.Cli/Translator.Cli.csproj -c Release
+          TR="dotnet fw/translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll"
+          P=projects/wario/recomp.yml
           $TR emit-build-shards --project $P \
             --base-metadata generated/base_translation_output.json \
             --base-functions-dir generated/functions \
             --native-source-dir runtime/src \
             --out generated/build_shards
+
+      - name: Save translated code
+        if: steps.gen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: generated
+          key: ${{ steps.tkey.outputs.key }}
 
       - name: Upload translated sources
         uses: actions/upload-artifact@v4
