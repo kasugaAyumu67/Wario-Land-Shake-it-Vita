@@ -146,6 +146,15 @@ jobs:
           name: wario-translated
           path: generated
 
+      # Diagnostic: lists the stub libraries this VitaSDK image really has, so the link names in
+      # runtime/cmake/vita.cmake can be fixed from the log instead of guessed.
+      - name: List VitaSDK stub libraries
+        run: |
+          echo "== $VITASDK/arm-vita-eabi/lib/*_stub*"
+          ls "$VITASDK/arm-vita-eabi/lib" | grep -i "_stub" || echo "(no *_stub files in lib/)"
+          echo "== thread/kernel/motion/ctrl candidates"
+          ls "$VITASDK/arm-vita-eabi/lib" | grep -i -E "thread|kernel|motion|ctrl" || true
+
       - name: Configure
         run: |
           cmake -S runtime -B "$BUILD_DIR" \
