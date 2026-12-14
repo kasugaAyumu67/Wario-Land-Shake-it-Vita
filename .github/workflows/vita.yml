@@ -1,11 +1,13 @@
 # PS Vita VPK for Wario Land: Shake It!
 #
-# The game is NOT in this repository. Translation needs YOUR disc dump (RWLE01, main.dol SHA-256
-# 053BE60D...912A). Put the dump in private storage and set the repository secret WARIO_DISC_URL to
-# its URL. Never commit the dump or publish it.
+# The game is NOT in this repository. The translation needs only sys/main.dol of your own disc
+# (US RWLE01, rev. 0). Same inputs as the Android workflow, so one secret serves both:
+#   1. Repository secret WARIO_DATA_URL: a direct link to main.dol, or to a zip that contains sys/main.dol.
+#   2. Otherwise, a release named "game-data" in this repo with main.dol attached.
+# The checksum is verified below.
 #
-# NOT RUN YET. Known gaps are listed in PORTING_PLAN.md (Vita backend not merged, translated-code
-# output location to confirm, and the VPK target name).
+# NOT RUN YET. Known gaps are listed in PORTING_PLAN.md: the Vita backend (aurora shim) is not
+# implemented, so the final link will fail until it is.
 
 name: vita
 
@@ -17,41 +19,73 @@ on:
 
 jobs:
   translate:
-    # Runs the existing PC pipeline once to produce the translated game sources.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch your private dump
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Download and check main.dol
         env:
-          WARIO_DISC_URL: ${{ secrets.WARIO_DISC_URL }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WARIO_DATA_URL: ${{ secrets.WARIO_DATA_URL }}
         run: |
-          test -n "$WARIO_DISC_URL" || { echo "::error::set WARIO_DISC_URL"; exit 1; }
-          mkdir -p dump
-          curl -fL --retry 3 -o dump/game.zip "$WARIO_DISC_URL"
-          unzip -q dump/game.zip -d dump/data
-          DOL=$(find dump/data -path '*sys/main.dol' | head -n1)
-          test -n "$DOL" || { echo "::error::sys/main.dol not found in the dump"; exit 1; }
-          echo "053be60dde84c8042f45ed2f4ba80c17efb2d20fedf95a414c2c7e37d336912a  $DOL" | sha256sum -c -
+          set -e
+          mkdir -p game
+          if [ -n "$WARIO_DATA_URL" ]; then
+            URL="$WARIO_DATA_URL"
+            if [[ "$URL" == *drive.google.com* ]]; then
+              ID=$(echo "$URL" | sed -E 's/.*[?&]id=([^&]+).*/\1/; s#.*/d/([^/?]+).*#\1#')
+              URL="https://drive.usercontent.google.com/download?id=${ID}&export=download&confirm=t"
+            fi
+            URL="${URL/dl=0/dl=1}"
+            curl -fL --retry 3 -o /tmp/download.bin "$URL" \
+              || { echo "::error::No pude descargar WARIO_DATA_URL. Revisa que sea un enlace de descarga directa."; exit 1; }
+            if unzip -tq /tmp/download.bin > /dev/null 2>&1; then
+              rm -rf /tmp/gamedata && mkdir -p /tmp/gamedata
+              unzip -q /tmp/download.bin -d /tmp/gamedata
+              DOL=$(find /tmp/gamedata -path '*/sys/main.dol' | head -n 1)
+              [ -n "$DOL" ] || { echo "::error::El zip no contiene sys/main.dol."; exit 1; }
+              cp "$DOL" game/main.dol
+            else
+              if head -c 15 /tmp/download.bin | grep -qi "<!doctype\|<html"; then
+                echo "::error::El enlace devolvió una página web, no el archivo. Usa un enlace de descarga directa."
+                exit 1
+              fi
+              cp /tmp/download.bin game/main.dol
+            fi
+          else
+            gh release download game-data -R "$GITHUB_REPOSITORY" -p "main.dol" -O game/main.dol \
+              || { echo "::error::No encuentro el release 'game-data' con main.dol. Configura WARIO_DATA_URL o sube ese archivo."; exit 1; }
+          fi
+          echo "053be60dde84c8042f45ed2f4ba80c17efb2d20fedf95a414c2c7e37d336912a  game/main.dol" | sha256sum -c - \
+            || { echo "::error::main.dol no coincide con el checksum de RWLE01 rev. 0."; exit 1; }
 
-      - name: Install build dependencies
+      - name: Translate (WiiCompiled translator)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build libsdl3-dev
-          # .NET 8 SDK is also required by tools/build-wario.sh; add actions/setup-dotnet if the
-          # translation step asks for it.
-
-      - name: Translate
-        run: |
-          tools/build-wario.sh --game-data "$(dirname "$(find dump/data -path '*sys/main.dol' | head -n1)")/.." --jobs "$(nproc)"
+          dotnet build fw/translator/src/Translator.Cli/Translator.Cli.csproj -c Release
+          TR="dotnet fw/translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll"
+          P=projects/wario/recomp.yml
+          mkdir -p generated
+          $TR translate-recursive 0x80006124 --project $P \
+            --outdir generated/functions \
+            --output-metadata generated/base_translation_output.json \
+            --production-source-bundle generated/base_translation_sources.bin \
+            --no-function-files --prune-stale --threads "$(nproc)"
+          $TR generate-data-init --project $P
+          $TR emit-build-shards --project $P \
+            --base-metadata generated/base_translation_output.json \
+            --base-functions-dir generated/functions \
+            --native-source-dir runtime/src \
+            --out generated/build_shards
 
       - name: Upload translated sources
         uses: actions/upload-artifact@v4
         with:
           name: wario-translated
-          path: |
-            projects/wario/
-            nb-linux/
+          path: generated/
           retention-days: 2
           if-no-files-found: error
 
@@ -60,7 +94,6 @@ jobs:
     runs-on: ubuntu-24.04
     container: vitasdk/vitasdk:latest
     env:
-      VITASDK: /usr/local/vitasdk
       BUILD_DIR: build-vita
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +101,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: wario-translated
-          path: .
+          path: generated
 
       - name: Configure
         run: |
