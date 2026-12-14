@@ -7,6 +7,10 @@
 
 project(wario_vita LANGUAGES C CXX)
 
+# The VitaSDK packaging helpers (vita_create_self, vita_create_vpk) are defined in this module.
+# Without it, configure fails with "Unknown CMake command". VITASDK comes from the environment.
+include("$ENV{VITASDK}/share/vita.cmake")
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

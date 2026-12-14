@@ -137,6 +137,7 @@ jobs:
     container: vitasdk/vitasdk:latest
     env:
       BUILD_DIR: build-vita
+      VITASDK: /usr/local/vitasdk
     steps:
       - uses: actions/checkout@v4
 
